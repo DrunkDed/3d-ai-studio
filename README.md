@@ -1,6 +1,6 @@
-# product-workflow
+# Студия 3D дизайна на основе ИИ
 
-Плагин для разработки изделий под 3D-печать и настройки облачной среды для него. Описание плагина: [plugins/product-workflow](plugins/product-workflow/README.md).
+Плагин для разработки изделий под 3D-печать и настройки облачной среды для него. Описание плагина: [plugins/3d-designer](plugins/3d-designer/README.md).
 
 ## Доработка
 
@@ -9,4 +9,4 @@
 ## Установка
 
 - **claude.ai и облачные сессии:** добавьте репозиторий как маркетплейс в разделе плагинов или загрузите файл из `tools/pack.sh`, затем начните новую сессию.
-- **Локально:** `/plugin marketplace add <владелец>/<репозиторий>`, затем `/plugin install product-workflow@product-workflow-marketplace`.
+- **Локально:** `/plugin marketplace add <владелец>/<репозиторий>`, затем `/plugin install product-workflow@3d-designer-marketplace`.
