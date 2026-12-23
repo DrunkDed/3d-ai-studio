@@ -1,0 +1,10 @@
+{
+  "PLA Basic": {"xy": 39, "z": 35, "e": 2160, "hdt": 57, "source": "https://cdn.shopify.com/s/files/1/0380/5149/files/Bambu_PLA_Basic_Technical_Data_Sheet.pdf"},
+  "PETG HF": {"xy": 34, "z": 23, "e": 1540, "hdt": 69, "source": "https://botland.com.pl/img/art/inne/25540_karta_produktu.pdf"},
+  "PETG Basic": {"xy": 48, "z": 39, "e": 1120, "hdt": 69, "source": "https://www.additive-x.com/shop/mpattachments/file/viewonline/id/580/product_id/2330"},
+  "PETG-CF": {"xy": 59, "z": 38, "e": 1340, "hdt": 74, "source": "https://cdn.shopify.com/s/files/1/0380/5149/files/Bambu_PETG-CF_Technical_Data_Sheet.pdf"},
+  "ABS": {"xy": 41, "z": 32, "e": 1590, "hdt": 87, "source": "https://www.additive-x.com/shop/mpattachments/file/viewonline/id/566/product_id/2315"},
+  "ASA": {"xy": 37, "z": 31, "e": 1650, "hdt": 100, "source": "https://polyalkemi.no/wp-content/uploads/2024/01/Bambu_ASA_Technical_Data_Sheet.pdf"},
+  "PC": {"xy": 62, "z": 56, "e": 1450, "hdt": 112, "source": "https://www.additive-x.com/shop/mpattachments/file/viewonline/id/591/product_id/2340"},
+  "PAHT-CF": {"xy": 92, "z": 47, "e": 2180, "hdt": 194, "source": "https://uwaterloo.ca/rapid-prototyping-centre/sites/default/files/uploads/documents/bambu_paht-cf_technical_data_sheet_v2.pdf"}
+}
