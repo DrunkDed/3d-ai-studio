@@ -49,11 +49,11 @@ ITEMS = [
          kind="gate", how="Модель в цвете в 3D Builds"),
 
     dict(id="zone", section="mix", title="Зона узла внутри формы", modes=(M,), needs=["mating", "form"], kind="work",
-         how="Где стоит узел и сколько вокруг стенки"),
+         how="Навык sculpt, references/mixed.md: где стоит узел и сколько вокруг стенки"),
     dict(id="merge", section="mix", title="Объединение и проверка стенок", modes=(M,),
-         needs=["zone", "drawing", "look"], kind="work", how="Вырез или слияние узла из model.py с сеткой"),
+         needs=["zone", "drawing", "look"], kind="work", how="Навык sculpt, этап mix: вырез или слияние узла из model.py с сеткой"),
     dict(id="fit", section="mix", title="Согласование стыковки", modes=(M,), needs=["merge"], kind="gate",
-         how="Разрез по узлу и модель в 3D Builds"),
+         how="Разрез по узлу (sculpt.py section) и модель в 3D Builds"),
 
     dict(id="print", section="out", title="Проект Bambu Studio", modes=ALL,
          needs=["drawing", "look", "fit", "printer", "material"], kind="work", how="Навык print-project"),

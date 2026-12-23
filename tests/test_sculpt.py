@@ -161,3 +161,77 @@ def test_probe_and_view(item):
     from matplotlib.image import imread
     picture = imread(item / "look.png")[..., :3]
     assert picture.std() > .02
+
+
+@pytest.fixture
+def node(item):
+    """Штифт 6 мм с подставкой и вырез под него с зазором 0,2 мм."""
+    (item / "models").mkdir()
+    peg = trimesh.creation.cylinder(3, 9.5, sections=128)
+    peg.apply_translation([0, 0, 4.75 + 1])
+    base = trimesh.creation.box([20, 20, 3])
+    base.apply_translation([0, 0, -.5])
+    trimesh.boolean.union([peg, base], engine="manifold").export(item / "models/stand.stl")
+    cut = trimesh.creation.cylinder(3.2, 12, sections=128)
+    cut.apply_translation([0, 0, 5])
+    cut.export(item / "models/cut.stl")
+    return item
+
+
+STAND = {"file": "models/stand.stl", "keep": True, "color": "#4B5563"}
+FLAT = dict(do="subtract", shape={"box": [40, 40, 2]})
+
+
+def socket(shift=0.0):
+    return [FLAT, dict(do="move", stage="mix", by=[shift, 0, 0]), dict(do="subtract", stage="mix", shape={"file": "models/cut.stl"})]
+
+
+def test_node_is_cut_only_in_mix(node):
+    meshes = {"body": BODY, "stand": STAND}
+    form = sculpt(node, socket(), stage="detail", meshes=meshes)[2]["body"]
+    out, info, m = sculpt(node, socket(), stage="mix", meshes=meshes)
+    assert "ВНИМАНИЕ" not in out and form.volume - m["body"].volume > 250
+    hole = m["body"].vertices[np.abs(m["body"].vertices[:, 2] - 11) < .01]
+    assert np.hypot(*hole[:, :2].T).max() == pytest.approx(3.2, abs=.01)
+    assert m["stand"].bounds[1][2] == pytest.approx(10.5, abs=.01)
+
+
+def test_gap_between_bodies_is_measured(node):
+    lifted = [*socket(), dict(do="move", stage="mix", by=[0, 0, .5])]
+    assert "наименьший зазор 0.20 мм" in sculpt(node, lifted, stage="mix", meshes={"body": BODY, "stand": STAND})[0]
+
+
+def walls(item, least, *near):
+    return run(SCRIPT, "walls", item / "out/mix/body.stl", least, *near)
+
+
+def test_wall_around_node(node):
+    near = ("--near", node / "models/cut.stl")
+    sculpt(node, socket(), stage="mix")
+    assert "Тоньше 1.6 мм ничего нет" in walls(node, 1.6, *near)
+    sculpt(node, socket(5.8), stage="mix")
+    out = walls(node, 1.6, *near)
+    assert "мм² поверхности" in out
+    assert float(out.split("Самое тонкое место ")[1].split()[0]) < 1.3
+
+
+def test_wall_thickness_of_plate_and_far_cutter(node):
+    trimesh.creation.box([30, 20, .7]).export(node / "out.stl")
+    out = run(SCRIPT, "walls", node / "out.stl", "0.8")
+    assert "Самое тонкое место 0.70 мм" in out and "Тоньше 0.5 мм ничего нет" in run(SCRIPT, "walls", node / "out.stl", "0.5")
+    far = trimesh.creation.box([1, 1, 1])
+    far.apply_translation([100, 0, 0])
+    far.export(node / "far.stl")
+    assert "Стенок не нашлось" in run(SCRIPT, "walls", node / "out.stl", "1", "--near", node / "far.stl", ok=False)
+
+
+def test_section_shows_both_bodies(node):
+    sculpt(node, socket(), stage="mix", meshes={"body": BODY, "stand": STAND})
+    from matplotlib.image import imread
+    for axis in "xyz":
+        run(SCRIPT, "section", node / "out/mix/bodies.json", node / "cut.png", axis, "5" if axis == "z" else "0")
+        picture = imread(node / "cut.png")[..., :3]
+        for color in ("#B8B8B8", "#4B5563"):
+            want = np.array([int(color[k:k + 2], 16) / 255 for k in (1, 3, 5)])
+            assert (np.abs(picture - want).max(2) < .02).mean() > .01, (axis, color)
+    assert "не пересекает" in run(SCRIPT, "section", node / "out/mix/bodies.json", node / "cut.png", "z", "-90", ok=False)
