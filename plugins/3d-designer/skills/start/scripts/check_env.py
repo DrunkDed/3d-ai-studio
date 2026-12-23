@@ -66,6 +66,8 @@ def mesh(d):
     ball = trimesh.creation.icosphere(4, 10)
     cut = trimesh.boolean.difference([ball, trimesh.creation.cylinder(3, 30)], engine="manifold")
     assert cut.is_watertight, "после выреза сетка не замкнута"
+    import manifold3d
+    assert hasattr(manifold3d.Manifold, "ray_cast"), "manifold3d устарел, нужна версия 4 или новее"
     ball.update_faces([i > 5 for i in range(len(ball.faces))])
     assert not ball.is_watertight
     ms = pymeshlab.MeshSet()

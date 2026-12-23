@@ -5,7 +5,10 @@
   sculpt.py probe out/form/cat.stl front 0,21.5    точка поверхности, если смотреть спереди на x=0, z=21,5
   sculpt.py run src/sculpt.json form               выполнить шаги этапа form, записать out/form/
   sculpt.py run src/sculpt.json detail             шаги form и detail, записать out/detail/
+  sculpt.py run src/sculpt.json mix                все шаги вместе с узлом из model.py, записать out/mix/
   sculpt.py view out/form/bodies.json look.png     четыре вида; несколько файлов дают несколько рядов
+  sculpt.py walls out/mix/cat.stl 0.8              где стенка тоньше 0,8 мм; --near models/cut.stl только у узла
+  sculpt.py section out/mix/bodies.json cut.png y 0   разрез плоскостью y=0 с сеткой в миллиметрах
 
 Формат списка шагов и все операции: references/steps.md. Миллиметры, градусы, вверх ось Z, перёд смотрит на -Y.
 """
@@ -16,7 +19,8 @@ import numpy as np
 import trimesh
 
 AX = "xyz"
-STAGES = ("form", "detail")
+STAGES = ("form", "detail", "mix")
+GAP_SEARCH = 3      # мм: на таком расстоянии тела считаются соседями
 SIDES = {"front": (1, 1), "back": (1, -1), "left": (0, 1), "right": (0, -1), "top": (2, -1), "bottom": (2, 1)}
 VIEWS = [("спереди", 0, 0), ("три четверти", 40, 20), ("сбоку", 90, 0), ("сзади", 180, 0)]
 
@@ -72,6 +76,14 @@ def solid(m, what):
     if not m.is_watertight:
         raise Problem(f"{what}: сетка не замкнута, сначала шаг repair")
     return m
+
+
+def exact(m):
+    import manifold3d
+    r = manifold3d.Manifold(manifold3d.Mesh64(np.array(m.vertices, dtype=np.float64), np.array(m.faces, dtype=np.uint64)))
+    if r.is_empty():
+        raise Problem("Сетка не замкнута, сначала шаг repair")
+    return r
 
 
 def boolean(kind, meshes, what):
@@ -332,10 +344,10 @@ def recipe(path):
         if lack:
             raise Problem(f"Шаг {s['id']}: не хватает {', '.join(lack)}")
         if s.get("stage", "form") not in STAGES:
-            raise Problem(f"Шаг {s['id']}: stage это form или detail")
+            raise Problem(f"Шаг {s['id']}: stage это form, detail или mix")
     order = [STAGES.index(s.get("stage", "form")) for s in r.get("steps", [])]
     if order != sorted(order):
-        raise Problem("Шаги form должны идти раньше шагов detail")
+        raise Problem("Порядок этапов: сначала шаги form, затем detail, затем mix")
     return r, base
 
 
@@ -396,6 +408,10 @@ def run(path, stage):
                 x = boolean("intersection", [bodies[a]["mesh"], bodies[b]["mesh"]], a)
                 if x is not None and x.volume > .01:
                     warn.append(f"«{a}» и «{b}» занимают одно место ({x.volume:.2f} мм³): нужен шаг merge или fit")
+                    continue
+                gap = exact(bodies[a]["mesh"]).min_gap(exact(bodies[b]["mesh"]), GAP_SEARCH)
+                if gap < GAP_SEARCH:
+                    log.append(f"Между «{a}» и «{b}»: " + ("касаются" if gap < 1e-3 else f"наименьший зазор {gap:.2f} мм"))
     out = base / "out" / stage
     out.mkdir(parents=True, exist_ok=True)
     listing = out / "bodies.json"
@@ -439,6 +455,99 @@ def probe(path, side, at):
         raise Problem("Луч прошёл мимо модели")
     k = np.linalg.norm(hits - start, axis=1).argmin()
     print(f"точка {np.round(hits[k], 2).tolist()}, наружу {np.round(m.face_normals[tri[k]], 2).tolist()}")
+
+
+def walls(path, least, near=None):
+    """Толщина стенки напротив каждой пробной точки поверхности. near: только поверхность, оставленная вырезом."""
+    m = solid(read(path), path)
+    body = exact(m)
+    rng = np.random.default_rng(0)
+    if near:
+        # Вырез и его след в фигуре совпадают, поэтому пробы берутся с выреза, а луч идёт от него наружу, в материал.
+        tool = solid(read(near), near)
+        points, face = trimesh.sample.sample_surface(tool, 20000, seed=rng)
+        ways = tool.face_normals[face]
+        area = tool.area / len(points)
+    else:
+        points, face = trimesh.sample.sample_surface(m, 40000, seed=rng)
+        ways = -m.face_normals[face]
+        area = m.area / len(points)
+    reach = float(np.linalg.norm(m.extents)) + 1
+    thick, where = [], []
+    for p, w in zip(points, ways):
+        hits = body.ray_cast((p - w * .01).tolist(), (p + w * reach).tolist())
+        hits = [(h.distance * (reach + .01) - .01, np.array(h.normal)) for h in hits]
+        entry = [d for d, n in hits if abs(d) < .02 and n @ w < 0]
+        if near and not entry:       # здесь вырез проходит по воздуху, а не по материалу
+            continue
+        exits = [(d, n) for d, n in hits if d > .02]
+        # Край под острым углом тонкий всегда. Стенка это там, где напротив почти параллельная поверхность.
+        if exits and exits[0][1] @ w > .7:
+            thick.append(exits[0][0])
+            where.append(p + w * exits[0][0] / 2)
+    if not thick:
+        raise Problem("Стенок не нашлось. Проверь, что вырез стоит в координатах фигуры" if near else "Стенок не нашлось")
+    thick, where = np.array(thick), np.array(where)
+    thin = thick < least
+    k = thick.argmin()
+    print(f"Самое тонкое место {thick[k]:.2f} мм, точка {np.round(where[k], 1).tolist()}")
+    print(f"Тоньше {least:g} мм: {thin.sum() * area:.1f} мм² поверхности" if thin.any() else f"Тоньше {least:g} мм ничего нет")
+    left = where[thin]
+    for _ in range(4):               # крупнейшие тонкие места, чтобы знать, куда смотреть
+        if len(left) < 5:
+            break
+        near_by = np.linalg.norm(left[:, None] - left[None, :400], axis=2) < 3
+        c = left[near_by.sum(0).argmax()]
+        group = np.linalg.norm(left - c, axis=1) < 3
+        print(f"  около {np.round(c, 1).tolist()}: {group.sum() * area:.1f} мм²")
+        left = left[~group]
+
+
+def section(path, png, axis, at, focus=None, span=None):
+    """Разрез всех тел одной плоскостью: видно узел, стенки и зазоры."""
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    from matplotlib.patches import PathPatch
+    from matplotlib.path import Path as Outline
+    path, i = Path(path), AX.index(axis)
+    d = json.loads(path.read_text(encoding="utf-8"))["bodies"]
+    # Какие оси модели идут вправо и вверх: x вправо и z вверх для разреза по y, y вправо для x, план для z.
+    right, up = {0: (1, 2), 1: (0, 2), 2: (0, 1)}[i]
+    fig, ax = plt.subplots(figsize=(8, 8))
+    found = False
+    for name, b in d.items():
+        m = solid(read(path.parent / b["file"]), name)
+        v = np.stack([m.vertices[:, right], m.vertices[:, up], m.vertices[:, i]], 1)
+        flat = trimesh.Trimesh(v, m.faces, process=False)
+        if flat.volume < 0:
+            flat.invert()
+        loops = exact(flat).slice(float(at)).to_polygons()
+        if not loops:
+            continue
+        found = True
+        codes, pts = [], []
+        for q in loops:
+            pts += [*q, q[0]]
+            codes += [Outline.MOVETO] + [Outline.LINETO] * (len(q) - 1) + [Outline.CLOSEPOLY]
+        ax.add_patch(PathPatch(Outline(np.array(pts), codes), fc=b["color"], ec="#111827", lw=.8, label=name))
+    if not found:
+        raise Problem(f"Плоскость {axis}={at:g} не пересекает модель")
+    ax.autoscale_view()
+    if focus:
+        c = [focus[right], focus[up]]
+        ax.set_xlim(c[0] - span / 2, c[0] + span / 2), ax.set_ylim(c[1] - span / 2, c[1] + span / 2)
+    ax.set_aspect("equal")
+    width = max(np.ptp(ax.get_xlim()), np.ptp(ax.get_ylim()))
+    step = next(s for s in (.5, 1, 2, 5, 10, 20, 50, 100) if width / s <= 16)
+    ax.xaxis.set_major_locator(plt.MultipleLocator(step)), ax.yaxis.set_major_locator(plt.MultipleLocator(step))
+    ax.grid(color="#9ca3af", lw=.4), ax.set_axisbelow(False)
+    ax.set_xlabel(f"{AX[right]}, мм"), ax.set_ylabel(f"{AX[up]}, мм")
+    ax.set_title(f"Разрез {axis} = {at:g}, клетка {step:g} мм")
+    ax.legend(loc="upper left", bbox_to_anchor=(1, 1), frameon=False)
+    fig.savefig(png, dpi=130, bbox_inches="tight")
+    plt.close(fig)
+    print("Готово:", png)
 
 
 def scene_of(path):
@@ -529,6 +638,15 @@ def main():
         c = sub.add_parser(name)
         for x in args:
             c.add_argument(x, **({"choices": STAGES} if x == "stage" else {}))
+    w = sub.add_parser("walls")
+    w.add_argument("file")
+    w.add_argument("least", type=float)
+    w.add_argument("--near", help="STL выреза в координатах фигуры")
+    q = sub.add_parser("section")
+    for x in ("file", "png", "axis", "at"):
+        q.add_argument(x, **({"choices": list(AX)} if x == "axis" else {}))
+    q.add_argument("--focus", help="x,y,z центр кадра")
+    q.add_argument("--span", type=float, default=20, help="ширина кадра, мм")
     v = sub.add_parser("view")
     v.add_argument("files", nargs="+", help="STL или bodies.json, последним имя картинки")
     v.add_argument("--focus", help="x,y,z центр крупного плана; отрицательное число пиши через =")
@@ -540,6 +658,10 @@ def main():
             inspect(a.file)
         elif a.cmd == "probe":
             probe(a.file, a.side, a.at.lstrip("\0"))
+        elif a.cmd == "walls":
+            walls(a.file, a.least, a.near)
+        elif a.cmd == "section":
+            section(a.file, a.png, a.axis, float(a.at.lstrip("\0")), a.focus and [float(x) for x in a.focus.split(",")], a.span)
         elif a.cmd == "view":
             if len(a.files) < 2 or not a.files[-1].endswith(".png"):
                 raise Problem("Последним укажи имя картинки .png")
