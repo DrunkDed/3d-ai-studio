@@ -117,6 +117,7 @@ def two_colours(tmp_path, gap=0.0):
     def change(d):
         set_filaments(d, "Bambu PLA Basic", "Bambu PLA Matte")
         d["filaments"][0]["color"], d["filaments"][1]["color"] = "#FF0000", "#0000FF"
+        d["ams"] = True
         d["plates"] = []
         d["parts"] = [{"name": "Кубик", "count": 2, "rotate": [0, 0, 90], "bodies": [
             {"file": str(tmp_path / "low.stl"), "filament": 1}, {"file": str(tmp_path / "top.stl"), "filament": 2, "name": "верх"}]}]
@@ -144,3 +145,41 @@ def test_multicolour_part_is_one_object(plan, tmp_path):
 @pytest.mark.parametrize("gap, words", [(-1, "занимают одно место"), (1, "не касаются")])
 def test_bad_multicolour_part_is_refused(plan, tmp_path, gap, words):
     assert words in run(BUILD, plan(two_colours(tmp_path, gap)), tmp_path / "p.3mf", ok=False)
+
+
+def test_ams_refuses_filament_changes(plan, tmp_path):
+    """Syncing with the AMS puts the stock preset of the spool in place of the project filament."""
+    out = tmp_path / "p.3mf"
+    text = run(BUILD, plan(lambda d: d.update(ams=True)), out, ok=False)
+    assert "nozzle_temperature" in text and "из катушки" in text and not out.exists()
+
+
+def test_ams_needs_spool_colours(plan, tmp_path):
+    def change(d):
+        d["ams"] = True
+        d["filaments"] = [{"preset": "Bambu PETG HF", "color": "#2F6DB5"}, {"preset": "Bambu PLA Matte"}]
+    assert "нужен цвет катушки" in run(BUILD, plan(change), tmp_path / "p.3mf", ok=False)
+
+
+def test_ams_project_keeps_stock_filaments_in_slot_order(plan, tmp_path):
+    def change(d):
+        d["ams"] = True
+        d["filaments"][1].pop("settings")
+        d["filaments"].append({"preset": "Bambu PLA Basic", "color": "#000000"})    # loaded, not used
+    out = tmp_path / "p.3mf"
+    assert "AMS" not in run(BUILD, plan(change), out)
+    run(CHECK, out)
+    c = config(out)
+    assert c["different_settings_to_system"][1:] == ["", "", "", ""]
+    assert c["different_settings_to_system"][0]          # print settings survive the sync and stay
+    assert c["filament_colour"] == ["#2F6DB5", "#F2F2F2", "#000000"]
+
+
+def test_missing_ams_answer_is_reported(plan, tmp_path):
+    assert "не указано, стоит ли" in run(BUILD, plan(lambda d: d.pop("ams")), tmp_path / "p.3mf")
+    assert "true или false" in run(BUILD, plan(lambda d: d.update(ams="A1")), tmp_path / "p.3mf", ok=False)
+
+
+def test_several_filaments_without_ams_are_reported(plan, tmp_path):
+    assert "менять вручную" in run(BUILD, plan(same_plate), tmp_path / "p.3mf")
+    assert "менять вручную" not in run(BUILD, plan(h2d), tmp_path / "h.3mf")      # one spool per nozzle
