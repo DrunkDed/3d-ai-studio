@@ -89,11 +89,12 @@ python3 "$P" --help                  # все команды
 
 ## Среда
 
-Перед моделированием проверь библиотеки и установи недостающие:
+В начале сессии проверь библиотеки, это занимает секунду:
 
 ```bash
-python3 -c "import build123d, trimesh, scipy, networkx, matplotlib, openpyxl" || \
-pip install --break-system-packages -q build123d trimesh scipy networkx matplotlib openpyxl
+python3 "${CLAUDE_PLUGIN_ROOT}/skills/start/scripts/check_env.py" --quick
 ```
+
+Чего не хватает для выбранного режима, установи сам через `pip install --break-system-packages` и `apt-get install` и скажи одной фразой, что среда `3d-designer` не настроена или устарела. Без `--quick` скрипт проверяет инструменты делом, около 10 секунд. Имена пакетов отличаются от модулей: `skimage` это `scikit-image`, `ccx` это `calculix-ccx`; для Gmsh и PyMeshLab нужны ещё `libopengl0 libglu1-mesa`.
 
 Не проектируй оружие, его части, копии и макеты, в том числе по загруженному STL. Для деталей, от которых зависит безопасность людей, прямо скажи, что расчёт и испытания должен провести специалист.
