@@ -35,6 +35,7 @@
 | `filaments[]` | да | Материалы по порядку. `preset` можно без части после `@` |
 | `plates[]` | нет | Столы по порядку. `bed_type`: `Textured PEI Plate`, `Cool Plate`, `Engineering Plate`, `High Temp Plate`, `Supertack Plate`. `print_sequence`: `by layer` или `by object` |
 | `parts[]` | да | `file` относительно плана (STL), `count`, `filament` (номер с 1), `plate`, `rotate` в градусах по X, Y, Z, `settings` только для этой детали |
+| `parts[].bodies[]` | вместо `file` | Многоцветная деталь: `file`, `filament`, `name` на каждое тело. Тела касаются, но не пересекаются, и сохраняют взаимное положение из файлов |
 | `spacing`, `edge` | нет | Зазор между деталями и отступ от края, мм |
 
 - Не поместившееся переносится на следующий стол с тем же именем и номером: «Корпуса (2)».

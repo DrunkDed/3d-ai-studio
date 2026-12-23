@@ -39,11 +39,17 @@ def main(plan_path, project, out, bought=None):
     lay = json.loads(Path(project).with_suffix(".layout.json").read_text(encoding="utf-8"))
     here, rows = Path(plan_path).resolve().parent, []
     for i, p in enumerate(plan["parts"], 1):
-        m = trimesh.load(here / p["file"], force="mesh")
-        m.merge_vertices()
-        e, f = m.extents, lay["filaments"][int(p.get("filament", 1)) - 1]
-        rows.append([i, p.get("name") or Path(p["file"]).stem, int(p.get("count", 1)), f["preset"].split(" @")[0], f["color"],
-                     *(round(float(x), 2) for x in e), round(abs(m.volume) / 1000, 2), Path(p["file"]).name])
+        bodies = p.get("bodies") or [p]
+        meshes = [trimesh.load(here / b["file"], force="mesh") for b in bodies]
+        for m in meshes:
+            m.merge_vertices()
+        e = trimesh.util.concatenate(meshes).extents
+        used = [lay["filaments"][int(b.get("filament", p.get("filament", 1))) - 1] for b in bodies]
+        join = lambda values: ", ".join(dict.fromkeys(values))
+        rows.append([i, p.get("name") or Path(bodies[0]["file"]).stem, int(p.get("count", 1)),
+                     join(f["preset"].split(" @")[0] for f in used), join(f["color"] for f in used),
+                     *(round(float(x), 2) for x in e), round(sum(abs(m.volume) for m in meshes) / 1000, 2),
+                     join(Path(b["file"]).name for b in bodies)])
     wb = Workbook()
     wb.remove(wb.active)
     sheet(wb, "Детали", ["№", "Деталь", "Кол-во", "Материал", "Цвет", "X, мм", "Y, мм", "Z, мм", "Объём, см³", "Файл"], rows,

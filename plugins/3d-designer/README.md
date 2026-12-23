@@ -20,7 +20,7 @@
 
 ## Навыки
 
-`start` ведёт весь процесс, остальные можно вызывать отдельно: `brief`, `model`, `strength`, `drawings`, `print-project`, `tables`, `release`.
+`start` ведёт весь процесс, остальные можно вызывать отдельно: `brief`, `model`, `strength`, `sculpt`, `drawings`, `print-project`, `tables`, `release`.
 
 ## Ограничения
 

@@ -77,10 +77,12 @@ def main(path, png=None):
             meshes[oid] = (v, t)
         else:
             comps[oid] = [c.get("objectid") for c in o.iter(NS + "component")]
-    info = {o.get("id"): {m.get("key"): m.get("value") for m in o.findall("metadata")} | {"parts": [p.get("id") for p in o.findall("part")]}
+    info = {o.get("id"): {m.get("key"): m.get("value") for m in o.findall("metadata")} | {"parts": [p.get("id") for p in o.findall("part")],
+               "own": [{m.get("key"): m.get("value") for m in p.findall("metadata")}.get("extruder") for p in o.findall("part")]}
             for o in ms.findall("object")}
     need(set(info) == set(comps) and all(info[i]["parts"] == comps[i] for i in comps), "части моделей и настройки связаны")
-    need(all(1 <= int(i["extruder"]) <= nf for i in info.values()), "материалы деталей заданы верно")
+    used = {i: [int(own or o["extruder"]) for own in o["own"]] for i, o in info.items()}
+    need(all(1 <= f <= nf for fs in used.values() for f in fs), "материалы деталей заданы верно")
 
     # plates: Studio puts an instance on a plate by its position
     plates = [{m.get("key"): m.get("value") for m in p.findall("metadata")} | {"n": len(p.findall("model_instance"))}
@@ -95,7 +97,10 @@ def main(path, png=None):
     for it in model.iter(NS + "item"):
         T = np.array([float(x) for x in it.get("transform").split()]).reshape(4, 3)
         v = np.concatenate([meshes[c][0] for c in comps[it.get("objectid")]]) @ T[:3] + T[3]
-        t = meshes[comps[it.get("objectid")][0]][1]
+        start = np.cumsum([0] + [len(meshes[c][0]) for c in comps[it.get("objectid")]])
+        t = np.concatenate([meshes[c][1] + s for c, s in zip(comps[it.get("objectid")], start)])
+        paint = [cfg["filament_colour"][f - 1] for f, c in zip(used[it.get("objectid")], comps[it.get("objectid")])
+                 for _ in range(len(meshes[c][1]))] if len(set(used[it.get("objectid")])) > 1 else None
         lo, hi = v.min(0), v.max(0)
         need(abs(lo[2]) < 1e-3, f"{info[it.get('objectid')]['name']}: стоит на столе")
         home = [i for i in range(len(plates)) if lo[0] >= bed[0] + i % cols * w * 1.2 and hi[0] <= bed[2] + i % cols * w * 1.2
@@ -103,12 +108,12 @@ def main(path, png=None):
         if need(len(home) == 1, f"{info[it.get('objectid')]['name']}: целиком на одном столе"):
             i = home[0]
             off = np.array([i % cols * w * 1.2, -(i // cols) * d * 1.2, 0])
-            on[i].append((info[it.get("objectid")], lo - off, hi - off, v - off, t))
+            on[i].append((info[it.get("objectid")], lo - off, hi - off, v - off, t, paint))
     hmax = min([float(cfg["printable_height"])] + [float(h) for h in cfg.get("extruder_printable_height") or []])
     for i, items in enumerate(on):
         need(len(items) == plates[i]["n"] > 0, f"стол {i+1}: {len(items)} дет.")
-        need(all(h[2] <= hmax for _, _, h, _, _ in items), f"стол {i+1}: высота в пределах {hmax:.0f} мм")
-        rs = [(l[0], l[1], h[0], h[1]) for _, l, h, _, _ in items]
+        need(all(h[2] <= hmax for _, _, h, *_ in items), f"стол {i+1}: высота в пределах {hmax:.0f} мм")
+        rs = [(l[0], l[1], h[0], h[1]) for _, l, h, *_ in items]
         cross = lambda a, b: a[0] < b[2] and a[2] > b[0] and a[1] < b[3] and a[3] > b[1]
         need(not any(cross(a, b) for x, a in enumerate(rs) for b in rs[x + 1:]), f"стол {i+1}: детали не пересекаются")
         need(not any(cross(a, b) for a in rs for b in excl), f"стол {i+1}: запретные зоны свободны")
@@ -118,6 +123,7 @@ def main(path, png=None):
         matplotlib.use("Agg")
         import matplotlib.pyplot as plt
         from matplotlib.collections import PolyCollection
+        from matplotlib.colors import to_rgb
         from matplotlib.patches import Rectangle
         rows = math.ceil(len(plates) / cols)
         fig, axs = plt.subplots(rows, cols, figsize=(5.2 * cols, 5.4 * rows * d / w + .4), squeeze=False)
@@ -128,11 +134,14 @@ def main(path, png=None):
             ax.add_patch(Rectangle(bed[:2], w, d, fc="#f3f4f6", ec="#6b7280"))
             for e in excl:
                 ax.add_patch(Rectangle(e[:2], e[2] - e[0], e[3] - e[1], fc="#fecaca", ec="none"))
-            for o, lo, hi, v, t in on[i]:
-                up = t[np.cross(v[t[:, 1]] - v[t[:, 0]], v[t[:, 2]] - v[t[:, 0]])[:, 2] > 1e-9]
-                up = up[np.argsort(v[up][:, :, 2].max(1))]
+            for o, lo, hi, v, t, paint in on[i]:
+                top = np.where(np.cross(v[t[:, 1]] - v[t[:, 0]], v[t[:, 2]] - v[t[:, 0]])[:, 2] > 1e-9)[0]
+                top = top[np.argsort(v[t[top]][:, :, 2].max(1))]
+                up = t[top]
                 q = (v[up][:, :, 2].mean(1) / max(hi[2], 1e-6))[:, None]
                 c = np.array([[.36, .47, .62]]) * (1 - q) + np.array([[.70, .79, .90]]) * q
+                if paint:      # multicolour part: filament colours, darker near the bed
+                    c = np.array([to_rgb(paint[k]) for k in top]) * (.55 + .45 * q)
                 ax.add_collection(PolyCollection(v[up][:, :, :2], facecolors=c, edgecolors=c, linewidths=.3))
                 ax.add_patch(Rectangle(lo[:2], *(hi - lo)[:2], fill=False, ec="#1f2937", lw=.7))
                 ax.text((lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, o["name"], ha="center", va="center", fontsize=8,
