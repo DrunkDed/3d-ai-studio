@@ -10,6 +10,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
-        with: { python-version: "3.12" }
-      - run: pip install build123d trimesh scipy networkx matplotlib openpyxl pytest
+        with: { python-version: "3.13" }   # bpy выпускается под одну версию Python, как в облачной среде
+      - uses: actions/setup-node@v4
+        with: { node-version: "22" }
+      - run: bash environment/setup.sh
+      - run: python3 plugins/3d-designer/skills/start/scripts/check_env.py
       - run: pytest -q
