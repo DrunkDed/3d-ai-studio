@@ -1,7 +1,7 @@
 {
-  "name": "product-workflow",
+  "name": "3d-designer",
   "displayName": "Разработка изделий для 3D-печати",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "Ведёт изделие от описания, фото и эскизов до STL и готового проекта Bambu Studio: ТЗ, модель, чертежи для согласования, таблицы, раскладка по столам и настройки печати.",
   "author": { "name": "Product Workflow" },
   "keywords": ["3d-printing", "cad", "bambu-studio", "3mf"]
