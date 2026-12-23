@@ -105,3 +105,42 @@ def test_schema_has_enum_values():
     schema = json.loads((SKILLS / "print-project/references/option_schema.json").read_text())
     enums = [k for s in schema.values() for k, o in s.items() if "Enum" in o["type"] and k != "filament_z_hop_types"]
     assert len(enums) > 30 and all(schema[s][k].get("values") for s in schema for k in enums if k in schema[s])
+
+
+def two_colours(tmp_path, gap=0.0):
+    import trimesh
+    for name, z in (("low", 0), ("top", 10 + gap)):
+        m = trimesh.creation.box([20, 20, 10])
+        m.apply_translation([5, 5, z])
+        m.export(tmp_path / f"{name}.stl")
+
+    def change(d):
+        set_filaments(d, "Bambu PLA Basic", "Bambu PLA Matte")
+        d["filaments"][0]["color"], d["filaments"][1]["color"] = "#FF0000", "#0000FF"
+        d["plates"] = []
+        d["parts"] = [{"name": "Кубик", "count": 2, "rotate": [0, 0, 90], "bodies": [
+            {"file": str(tmp_path / "low.stl"), "filament": 1}, {"file": str(tmp_path / "top.stl"), "filament": 2, "name": "верх"}]}]
+    return change
+
+
+def test_multicolour_part_is_one_object(plan, tmp_path):
+    import xml.etree.ElementTree as ET
+    out = tmp_path / "p.3mf"
+    text = run(BUILD, plan(two_colours(tmp_path)), out)
+    assert "ВНИМАНИЕ" not in text and "Стол 2" not in text
+    run(CHECK, out, tmp_path / "plates.png")
+    objects = ET.fromstring(zipfile.ZipFile(out).read("Metadata/model_settings.config")).findall("object")
+    assert len(objects) == 1
+    parts = [{m.get("key"): m.get("value") for m in p.findall("metadata")} for p in objects[0].findall("part")]
+    assert [(p["name"], p["extruder"]) for p in parts] == [("low", "1"), ("верх", "2")]
+    layout = json.loads(out.with_suffix(".layout.json").read_text(encoding="utf-8"))
+    assert layout["plates"][0]["filaments"] == [1, 2] and layout["plates"][0]["parts"][0]["h"] == 20
+    run("tables/scripts/tables.py", tmp_path / "plan.json", out, tmp_path / "t.xlsx")
+    from openpyxl import load_workbook
+    row = [c.value for c in load_workbook(tmp_path / "t.xlsx")["Детали"][2]]
+    assert row[3:5] == ["Bambu PLA Basic, Bambu PLA Matte", "#FF0000, #0000FF"] and row[7] == 20 and row[8] == 8
+
+
+@pytest.mark.parametrize("gap, words", [(-1, "занимают одно место"), (1, "не касаются")])
+def test_bad_multicolour_part_is_refused(plan, tmp_path, gap, words):
+    assert words in run(BUILD, plan(two_colours(tmp_path, gap)), tmp_path / "p.3mf", ok=False)

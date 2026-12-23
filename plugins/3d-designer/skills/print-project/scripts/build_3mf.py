@@ -95,7 +95,7 @@ def apply_overrides(base, section, overrides):
     return changed
 
 
-def load_mesh(path, rot, name):
+def load_mesh(path, name):
     m = trimesh.load(path, force="mesh")
     if m.is_empty:
         raise PlanError(f"{name}: пустая модель {path}")
@@ -107,12 +107,40 @@ def load_mesh(path, rot, name):
         raise PlanError(f"{name}: сетка с дефектом ({why}). Исправьте модель до печати")
     if m.volume < 0:
         m.invert()
-    for a, ax in zip(rot, np.eye(3)):
-        if a:
-            m.apply_transform(trimesh.transformations.rotation_matrix(math.radians(a), ax))
-    lo, hi = m.bounds
-    m.apply_translation(-(lo + hi) / 2)
     return m
+
+
+def load_part(part, name, here, nf):
+    """Bodies of one part [(name, mesh, filament)], turned and centred together, and their union for checks."""
+    listed = part.get("bodies") or [dict(part, name=name)]
+    if part.get("bodies") and part.get("file"):
+        raise PlanError(f"{name}: укажите что-то одно, file или bodies")
+    bodies = []
+    for b in listed:
+        fi = int(b.get("filament", part.get("filament", 1)))
+        if not 1 <= fi <= nf:
+            raise PlanError(f"{name}: нет материала номер {fi}")
+        label = b.get("name") or Path(b["file"]).stem
+        bodies.append((label, load_mesh(here / b["file"], f"{name}, {label}" if part.get("bodies") else name), fi))
+    meshes = [m for _, m, _ in bodies]
+    for a, ax in zip(part.get("rotate", [0, 0, 0]), np.eye(3)):
+        if a:
+            for m in meshes:
+                m.apply_transform(trimesh.transformations.rotation_matrix(math.radians(a), ax))
+    lo, hi = np.min([m.bounds[0] for m in meshes], axis=0), np.max([m.bounds[1] for m in meshes], axis=0)
+    for m in meshes:
+        m.apply_translation(-(lo + hi) / 2)
+    if len(meshes) == 1:
+        return bodies, meshes[0]
+    for i, a in enumerate(bodies):
+        for b in bodies[i + 1:]:
+            x = trimesh.boolean.intersection([a[1], b[1]], engine="manifold")
+            if not x.is_empty and x.volume > .01:
+                raise PlanError(f"{name}: тела {a[0]} и {b[0]} занимают одно место ({x.volume:.2f} мм³)")
+    whole = trimesh.boolean.union(meshes, engine="manifold")
+    if len(whole.split(only_watertight=False)) > max(len(m.split(only_watertight=False)) for m in meshes):
+        raise PlanError(f"{name}: тела не касаются друг друга, задайте их отдельными деталями")
+    return bodies, whole
 
 
 def advice(mesh):
@@ -203,18 +231,16 @@ def build(plan_path, out_path):
     asked = {p["name"]: p for p in plan.get("plates", [])}
     objects, queue = [], {}
     for idx, part in enumerate(plan["parts"]):
-        name = part.get("name") or Path(part["file"]).stem
-        fi = int(part.get("filament", 1))
-        if not 1 <= fi <= nf:
-            raise PlanError(f"{name}: нет материала номер {fi}")
-        mesh = load_mesh(here / part["file"], part.get("rotate", [0, 0, 0]), name)
+        name = part.get("name") or Path(part.get("file") or part["bodies"][0]["file"]).stem
+        bodies, mesh = load_part(part, name, here, nf)
+        fi, colours = bodies[0][2], {b[2] for b in bodies}
         obj_cfg = {}
         for k, v in (part.get("settings") or {}).items():
             vals, _ = check_option("process", k, v)
             obj_cfg[k] = ",".join(vals)
         if part.get("plate") and asked and part["plate"] not in asked:
             raise PlanError(f"{name}: стол {part['plate']!r} не описан в plates")
-        objects.append(dict(name=name, mesh=mesh, filament=fi, cfg=obj_cfg, n=0))
+        objects.append(dict(name=name, mesh=mesh, bodies=bodies, filament=fi, filaments=colours, cfg=obj_cfg, n=0))
         supports = obj_cfg.get("enable_support", process.get("enable_support", "0")) == "1"
         contact, steep = advice(mesh)
         if contact < 100:
@@ -222,7 +248,7 @@ def build(plan_path, out_path):
         if steep > 20 and not supports:
             notes.append(f"{name}: нависания круче 45° ({steep:.0f} мм²) без поддержек")
         # different materials go to different plates unless the plan puts them together
-        key = part.get("plate") or f"__auto{fi}"
+        key = part.get("plate") or (f"__auto{fi}" if len(colours) == 1 else f"__part{idx}")
         queue.setdefault(key, []).extend((idx, c) for c in range(int(part.get("count", 1))))
 
     ax0, ay0, ax1, ay1 = next(rects(machine["printable_area"]), None) or (_ for _ in ()).throw(
@@ -246,7 +272,7 @@ def build(plan_path, out_path):
     for key in order:
         cfg = asked.get(key, {})
         rest, part_no = queue[key], 0
-        used = {objects[i]["filament"] for i, _ in rest}
+        used = set().union(*(objects[i]["filaments"] for i, _ in rest))
         blocked = list(excl)
         if len(used) > 1:
             blocked.append((ux0, uy1 - TOWER[1], ux0 + TOWER[0], uy1))
@@ -262,18 +288,19 @@ def build(plan_path, out_path):
                 it = left[0]
                 raise PlanError(f"{objects[it[0]]['name']}: {dims[it][0]:.1f}×{dims[it][1]:.1f} мм не помещается на стол "
                                 f"{ux1-ux0-2*edge:.0f}×{uy1-uy0-2*edge:.0f} мм. Разделите деталь или выберите другой принтер")
-            title = key if not key.startswith("__auto") else fils[int(key[6:]) - 1]["_name"].split(" @")[0]
+            title = (fils[int(key[6:]) - 1]["_name"].split(" @")[0] if key.startswith("__auto") else
+                     objects[int(key[6:])]["name"] if key.startswith("__part") else key)
             if part_no > 1:
                 title += f" ({part_no})"
             bed = cfg.get("bed_type", bed_default)
             if bed not in BED_TEMP or bed in (model.get("not_support_bed_type") or "").split(";"):
                 raise PlanError(f"Покрытие стола {bed!r} не поддерживается. Есть: {', '.join(BED_TEMP)}")
-            for fi in {objects[i]["filament"] for i, _ in pos}:
+            for fi in set().union(*(objects[i]["filaments"] for i, _ in pos)):
                 t = fils[fi - 1].get(BED_TEMP[bed])
                 if t and float(t[0] if isinstance(t, list) else t) == 0:
                     raise PlanError(f"{fils[fi-1]['_name']} нельзя печатать на покрытии {bed}")
             plates.append(dict(name=title, bed=bed, seq=cfg.get("print_sequence"), pos=pos,
-                               fils=sorted({objects[i]["filament"] for i, _ in pos})))
+                               fils=sorted(set().union(*(objects[i]["filaments"] for i, _ in pos)))))
             rest = left
     if len(plates) > 36:
         raise PlanError(f"Нужно {len(plates)} столов, а в проекте может быть не больше 36")
@@ -325,16 +352,20 @@ def build(plan_path, out_path):
     # ---- geometry and plates ------------------------------------------------------------------
     title = plan.get("title") or Path(out_path).stem
     build_items, plate_xml, summary, ident = [], [], [], 100
+    number = 0
+    for o in objects:        # meshes first, then the object that joins them
+        o["ids"] = [number + i + 1 for i in range(len(o["bodies"]))]
+        o["id"] = number = number + len(o["bodies"]) + 1
     for pi, pl in enumerate(plates):
         ox, oy = (pi % cols) * bed_w * PLATE_GAP, -(pi // cols) * bed_d * PLATE_GAP
         inst = []
         for (oi, _), (x, y, turned) in sorted(pl["pos"].items()):
             o = objects[oi]
             rot = "0 1 0 -1 0 0" if turned else "1 0 0 0 1 0"
-            build_items.append(f'  <item objectid="{oi*2+2}" transform="{rot} 0 0 1 {x+ox:.6f} {y+oy:.6f} '
+            build_items.append(f'  <item objectid="{o["id"]}" transform="{rot} 0 0 1 {x+ox:.6f} {y+oy:.6f} '
                                f'{o["mesh"].extents[2]/2:.6f}"/>')
             ident += 1
-            inst.append(f'    <model_instance>\n      <metadata key="object_id" value="{oi*2+2}"/>\n'
+            inst.append(f'    <model_instance>\n      <metadata key="object_id" value="{o["id"]}"/>\n'
                         f'      <metadata key="instance_id" value="{o["n"]}"/>\n'
                         f'      <metadata key="identify_id" value="{ident}"/>\n    </model_instance>')
             o["n"] += 1
@@ -351,22 +382,26 @@ def build(plan_path, out_path):
                                         h=round(float(objects[i]["mesh"].extents[2]), 2))
                                    for (i, _), (x, y, t) in sorted(pl["pos"].items())]))
     res, cfg_xml = [], []
-    for oi, o in enumerate(objects):
-        m = o["mesh"]
-        v = "\n".join(f'     <vertex x="{a:.6f}" y="{b:.6f}" z="{c:.6f}"/>' for a, b, c in m.vertices)
-        t = "\n".join(f'     <triangle v1="{a}" v2="{b}" v3="{c}"/>' for a, b, c in m.faces)
-        res.append(f'  <object id="{oi*2+1}" type="model">\n   <mesh>\n    <vertices>\n{v}\n    </vertices>\n'
-                   f'    <triangles>\n{t}\n    </triangles>\n   </mesh>\n  </object>\n'
-                   f'  <object id="{oi*2+2}" type="model" name={quoteattr(o["name"])}>\n   <components>\n'
-                   f'    <component objectid="{oi*2+1}"/>\n   </components>\n  </object>')
+    for o in objects:
+        parts_xml = []
+        for mid, (label, m, fi) in zip(o["ids"], o["bodies"]):
+            v = "\n".join(f'     <vertex x="{a:.6f}" y="{b:.6f}" z="{c:.6f}"/>' for a, b, c in m.vertices)
+            t = "\n".join(f'     <triangle v1="{a}" v2="{b}" v3="{c}"/>' for a, b, c in m.faces)
+            res.append(f'  <object id="{mid}" type="model">\n   <mesh>\n    <vertices>\n{v}\n    </vertices>\n'
+                       f'    <triangles>\n{t}\n    </triangles>\n   </mesh>\n  </object>')
+            own = f'      <metadata key="extruder" value="{fi}"/>\n' if len(o["bodies"]) > 1 else ""
+            parts_xml.append(f'    <part id="{mid}" subtype="normal_part">\n'
+                             f'      <metadata key="name" value={quoteattr(label)}/>\n{own}'
+                             f'      <metadata key="matrix" value="1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1"/>\n'
+                             f'      <mesh_stat face_count="{len(m.faces)}" edges_fixed="0" degenerate_facets="0" '
+                             f'facets_removed="0" facets_reversed="0" backwards_edges="0"/>\n    </part>')
+        links = "\n".join(f'    <component objectid="{i}"/>' for i in o["ids"])
+        res.append(f'  <object id="{o["id"]}" type="model" name={quoteattr(o["name"])}>\n   <components>\n{links}\n'
+                   f'   </components>\n  </object>')
         extra = "".join(f'    <metadata key="{k}" value={quoteattr(x)}/>\n' for k, x in o["cfg"].items())
-        cfg_xml.append(f'  <object id="{oi*2+2}">\n    <metadata key="name" value={quoteattr(o["name"])}/>\n'
+        cfg_xml.append(f'  <object id="{o["id"]}">\n    <metadata key="name" value={quoteattr(o["name"])}/>\n'
                        f'    <metadata key="extruder" value="{o["filament"]}"/>\n{extra}'
-                       f'    <part id="{oi*2+1}" subtype="normal_part">\n'
-                       f'      <metadata key="name" value={quoteattr(o["name"])}/>\n'
-                       f'      <metadata key="matrix" value="1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1"/>\n'
-                       f'      <mesh_stat face_count="{len(m.faces)}" edges_fixed="0" degenerate_facets="0" '
-                       f'facets_removed="0" facets_reversed="0" backwards_edges="0"/>\n    </part>\n  </object>')
+                       + "\n".join(parts_xml) + "\n  </object>")
     today = date.today().isoformat()
     head = '<?xml version="1.0" encoding="UTF-8"?>\n'
     files = {
