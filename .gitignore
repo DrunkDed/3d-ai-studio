@@ -1,0 +1,11 @@
+__pycache__/
+.pytest_cache/
+dist/
+.claude/settings.local.json
+examples/**/*.stl
+examples/**/*.step
+examples/**/*.3mf
+examples/**/*.layout.json
+examples/**/*.xlsx
+examples/**/*.pdf
+examples/**/*.png

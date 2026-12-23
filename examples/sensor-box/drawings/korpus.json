@@ -1,0 +1,5 @@
+{"title":"Корпус датчика: корпус","version":"1","views":["top","front","right"],
+ "section":{"axis":"y","at":0},
+ "dims":[{"view":"section","from":[42.6,0,0],"to":[45,0,0],"label":"стенка","side":"top"},
+         {"view":"section","from":[-45,0,0],"to":[-45,0,2.4],"label":"дно","side":"left"}],
+ "note":"Проверьте: вырез под кабель 14 × 7 справа, стойки под саморезы."}
