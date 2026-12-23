@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
-SKILLS = ROOT / "plugins/product-workflow/skills"
+SKILLS = ROOT / "plugins/3d-designer/skills"
 EXAMPLE = ROOT / "examples/sensor-box"
 
 

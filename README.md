@@ -9,4 +9,4 @@
 ## Установка
 
 - **claude.ai и облачные сессии:** добавьте репозиторий как маркетплейс в разделе плагинов или загрузите файл из `tools/pack.sh`, затем начните новую сессию.
-- **Локально:** `/plugin marketplace add <владелец>/<репозиторий>`, затем `/plugin install product-workflow@3d-designer-marketplace`.
+- **Локально:** `/plugin marketplace add <владелец>/<репозиторий>`, затем `/plugin install product-workflow@product-workflow-marketplace`.

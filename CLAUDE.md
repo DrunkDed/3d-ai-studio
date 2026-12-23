@@ -2,7 +2,7 @@
 
 Плагин Claude Code и claude.ai, который ведёт изделие для 3D-печати: исходные данные → модель → согласование → проект Bambu Studio → таблицы → выпуск. Здесь живут плагин и настройки среды. **Файлы изделий здесь не хранятся**: они остаются в проектах, где плагин используется.
 
-- `plugins/product-workflow/` плагин; `skills/start/SKILL.md` описывает весь процесс
+- `plugins/3d-designer/` плагин; `skills/start/SKILL.md` описывает весь процесс
 - `environment/` настройки облачной среды
 - `docs/decisions.md` решения и причины; `docs/bambu-3mf.md` формат проекта; `docs/roadmap.md` что дальше
 - `examples/sensor-box/` пробное изделие, на нём держатся тесты
@@ -11,7 +11,7 @@
 
 ```bash
 pytest -q                                              # тесты (нужна сеть: профили с GitHub)
-claude plugin validate plugins/product-workflow --strict
+claude plugin validate plugins/3d-designer --strict
 tools/pack.sh                                          # файл плагина в dist/
 python3 tools/update_option_schema.py                  # после выхода новой Bambu Studio
 ```
@@ -26,4 +26,4 @@ python3 tools/update_option_schema.py                  # после выхода
 - Новая зависимость: обнови `environment/setup.sh`, `skills/start/SKILL.md`, README плагина и CI.
 - Принтер, сопло и материал спрашиваются в каждом проекте изделия. Не вводи значения по умолчанию.
 - Важное решение запиши в `docs/decisions.md`. При выпуске увеличь `version` в `plugin.json`, иначе пользователи не получат обновление.
-- Навыки этого плагина в сессии разработки сами не загружаются. Чтобы проверить процесс, запусти `claude --plugin-dir plugins/product-workflow` или прочитай нужный `SKILL.md` и выполни его.
+- Навыки этого плагина в сессии разработки сами не загружаются. Чтобы проверить процесс, запусти `claude --plugin-dir plugins/3d-designer` или прочитай нужный `SKILL.md` и выполни его.
