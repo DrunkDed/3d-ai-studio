@@ -1,0 +1,22 @@
+{
+  "title": "Кронштейн с рычагом",
+  "products": 2,
+  "assembly": "../models/assembly.step",
+  "sheet": {"version": "1", "section": {"axis": "x", "at": 0}},
+  "stock": [{"id": "pin_8x35", "name": "Штифт ISO 2338 8 × 35", "count": 10}],
+  "items": [
+    {"id": "base", "kind": "print", "name": "Основание", "count": 1},
+    {"id": "lever", "kind": "print", "name": "Рычаг", "count": 1, "explode": [0, 0, 45]},
+    {"id": "bush", "kind": "make", "name": "Втулка с фланцем", "count": 1, "explode": [0, -45, 45],
+     "material": "латунь ЛС59-1", "process": "токарная", "general_tolerance": "ISO 2768-m",
+     "step": "../models/bush.step", "drawing": "../drawings/bush.json",
+     "roughness": "отверстие Ø8: Ra 1,6; остальное Ra 3,2", "finish": "без покрытия, острые кромки притупить 0,2–0,3 мм",
+     "fit": "наружный Ø14 запрессовывается в пластик, в отверстии вращается штифт Ø8",
+     "requirements": ["Заходная фаска 0,5 × 45° на наружном Ø14 со стороны без фланца"],
+     "install": "запрессовать в рычаг до упора фланца"},
+    {"id": "pin", "kind": "buy", "name": "Штифт цилиндрический", "count": 1, "explode": [0, -80, 0],
+     "spec": "ISO 2338 8 × 35", "stock": "pin_8x35", "material": "сталь", "install": "запрессовать в уши основания"},
+    {"id": "anchor", "kind": "buy", "name": "Анкер клиновой с гайкой и шайбой", "count": 2, "explode": [0, 0, 35],
+     "spec": "М6 × 60", "material": "сталь оцинкованная", "install": "отверстие в стене по инструкции анкера"}
+  ]
+}

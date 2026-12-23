@@ -1,0 +1,5 @@
+{"title": "Кронштейн с рычагом", "printer": "P1S", "nozzle": 0.4, "ams": false,
+ "process": {"preset": "0.20mm Standard @BBL X1C", "settings": {"wall_loops": 5}},
+ "filaments": [{"preset": "Bambu PETG HF", "color": "#2F6DB5"}],
+ "parts": [{"name": "Основание", "file": "../models/base.stl", "count": 2, "filament": 1},
+           {"name": "Рычаг", "file": "../models/lever.stl", "count": 2, "filament": 1}]}

@@ -66,7 +66,19 @@ class Project:
         data = json.loads(path.read_text(encoding="utf-8"))
         if data.get("schema") != SCHEMA:
             raise Refused(f"project.json версии {data.get('schema')}, этот плагин понимает версию {SCHEMA}. Обнови плагин")
+        cls.upgrade(data["items"])
         return cls(root, data)
+
+    @staticmethod
+    def upgrade(items):
+        """До 0.4.0 пункта hardware не было. Чертёж, согласованный тогда, не должен устареть из-за обновления плагина."""
+        drawing = items.get("drawing", {})
+        if "hardware" in items or drawing.get("status") != "done" or "model" not in items:
+            return
+        why = "проект начат до версии 0.4.0; если такие детали есть, открой пункт через reopen"
+        items["hardware"] = {"status": "skipped", "value": why, "files": {}, "content": digest(["skipped", why, {}]), "date": today(),
+                             "rev": 1, "basis": {"model": drawing["basis"].get("model", items["model"]["rev"])}}
+        drawing["basis"]["hardware"] = 1
 
     # --- карта ---
     def items(self):

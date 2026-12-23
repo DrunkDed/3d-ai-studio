@@ -51,6 +51,7 @@ python3 "$P" --help                  # все команды
 |---|---|
 | `goal`, `printer`, `size`, `refs`, `material`, `mating`, `loads` | `brief` |
 | `model` | `model` |
+| `hardware` | `hardware` |
 | `strength` | `strength` |
 | `drawing` | `drawings` |
 | `meshes`, `form`, `detail`, `colors`, `look` | `sculpt` |
@@ -78,7 +79,8 @@ python3 "$P" --help                  # все команды
 ├── drawings/
 ├── strength/      # задания, отчёты и картинки расчёта
 ├── print/         # plan.json, *.3mf, plates.png
-├── docs/          # таблицы
+├── make/          # задания мастеру, папка на деталь
+├── docs/          # parts.json (состав изделия), таблицы
 └── view/          # копия артефакта 3D Builds
 ```
 
