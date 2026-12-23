@@ -1,11 +1,49 @@
 name: test
+# Ветка проверяется через PR, поэтому push нужен только для main.
+# Файлы из paths-ignore не читают ни тесты, ни скрипты. Список повторён в шаге key, меняй все три места.
 on:
   push:
+    branches: [main]
+    paths-ignore: ["docs/**", "plugins/*/README.md", "plugins/*/skills/*/SKILL.md", "plugins/*/agents/*.md", "CHANGELOG.md", "CLAUDE.md"]
   pull_request:
+    paths-ignore: ["docs/**", "plugins/*/README.md", "plugins/*/skills/*/SKILL.md", "plugins/*/agents/*.md", "CHANGELOG.md", "CLAUDE.md"]
 permissions:
   contents: read
+  actions: read
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
+  # Успешная проверка оставляет артефакт с суммой проверенных файлов. Те же файлы второй раз не проверяются,
+  # например после слияния PR в main. «Re-run all jobs» проверяет заново в любом случае.
+  seen:
+    runs-on: ubuntu-latest
+    outputs:
+      key: ${{ steps.key.outputs.key }}
+      done: ${{ steps.key.outputs.done }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: key
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          files=$(git ls-files -s -- . ':(exclude,glob)docs/**' ':(exclude,glob)plugins/*/README.md' \
+            ':(exclude,glob)plugins/*/skills/*/SKILL.md' ':(exclude,glob)plugins/*/agents/*.md' \
+            ':(exclude)CHANGELOG.md' ':(exclude)CLAUDE.md')
+          key=tested-$(sha256sum <<<"$files" | cut -d' ' -f1)
+          # Отметки из форков не считаются. Если запрос не удался, тесты просто запускаются.
+          found=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$key" --jq \
+            "[.artifacts[] | select(.expired | not) | select(.workflow_run.head_repository_id == $GITHUB_REPOSITORY_ID)] | length") || found=0
+          done=false
+          if [ "$found" -gt 0 ] && [ "$GITHUB_RUN_ATTEMPT" = 1 ]; then
+            done=true
+            echo "Эти файлы уже проверены, тесты пропущены: $key" >> "$GITHUB_STEP_SUMMARY"
+          fi
+          echo "key=$key" >> "$GITHUB_OUTPUT"
+          echo "done=$done" >> "$GITHUB_OUTPUT"
   test:
+    needs: seen
+    if: needs.seen.outputs.done != 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -16,3 +54,10 @@ jobs:
       - run: bash environment/setup.sh
       - run: python3 plugins/3d-designer/skills/start/scripts/check_env.py
       - run: pytest -q
+      - run: echo "$GITHUB_SHA" > tested.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ needs.seen.outputs.key }}
+          path: tested.txt
+          retention-days: 14   # профили Bambu Studio скачиваются свежие, старая проверка со временем теряет смысл
+          overwrite: true
