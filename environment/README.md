@@ -4,7 +4,7 @@
 
 | Параметр | Значение |
 |---|---|
-| Имя | `product-workflow` |
+| Имя | `3d-designer` |
 | Network access | Limited, «Allow package managers» включено |
 | Дополнительные домены | не нужны (PyPI и GitHub уже разрешены) |
 | Environment variables | не нужны |

@@ -20,3 +20,9 @@ def test_readme_install_command():
     names = {p["name"] for p in MARKET["plugins"]}
     for plugin, market in commands:
         assert plugin in names and market == MARKET["name"]
+
+
+def test_environment_named_after_plugin():
+    text = (ROOT / "environment/README.md").read_text(encoding="utf-8")
+    name = re.search(r"^\| Имя \| `([^`]+)` \|", text, re.M).group(1)
+    assert name in {p["name"] for p in MARKET["plugins"]}
