@@ -1,4 +1,4 @@
-import json, subprocess, sys
+import json, shutil, subprocess, sys
 from pathlib import Path
 
 import pytest
@@ -21,6 +21,20 @@ def models(tmp_path_factory):
     (d / "model.py").write_text((EXAMPLE / "models/model.py").read_text(encoding="utf-8"), encoding="utf-8")
     subprocess.run([sys.executable, str(d / "model.py")], check=True)
     return d
+
+
+@pytest.fixture(scope="session")
+def hinge_built(tmp_path_factory):
+    d = tmp_path_factory.mktemp("hinge") / "hinge"
+    shutil.copytree(ROOT / "examples/hinge", d)
+    subprocess.run([sys.executable, str(d / "models/model.py")], check=True)
+    return d
+
+
+@pytest.fixture
+def hinge(hinge_built, tmp_path):
+    """Copy of the built example with printed and non-printed parts."""
+    return Path(shutil.copytree(hinge_built, tmp_path / "hinge"))
 
 
 @pytest.fixture

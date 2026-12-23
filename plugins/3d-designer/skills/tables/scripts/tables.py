@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Workbook with the parts list, print plates and print settings.
 
-  tables.py plan.json project.3mf out.xlsx [purchased.json]
+  tables.py plan.json project.3mf out.xlsx [parts.json]
 
-purchased.json: [{"name": "Саморез 3×12", "count": 4, "note": "..."}]
+parts.json is the product contents of the hardware skill. A plain list of purchased items
+also works: [{"name": "Саморез 3×12", "count": 4, "note": "..."}]
 """
 import json, sys
 from pathlib import Path
@@ -34,6 +35,29 @@ def sheet(wb, title, head, rows, note=None):
     return ws
 
 
+def contents(wb, path, printed):
+    """Sheets for everything that is not printed; returns nothing, stops on an incomplete list."""
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "hardware/scripts"))
+    import hardware
+    d, errors = hardware.read(path)
+    hardware.stop(errors)
+    what = lambda x: hardware.describe(x) or printed.get(x["name"]) or printed.get(x["id"], "")
+    sheet(wb, "Состав", ["Поз.", "Наименование", "Вид", "Обозначение, материал", "На изделие", "Всего", "Установка"],
+          [[x["pos"], x["name"], hardware.KINDS[x["kind"]], what(x), x["count"], x["total"], x.get("install", "")] for x in d["items"]],
+          f"Изделий: {d['products']}. Номера позиций те же, что на сборочном чертеже.")
+    buy = [x for x in d["items"] if x["kind"] == "buy"]
+    if buy:
+        sheet(wb, "Покупные", ["Поз.", "Наименование", "Обозначение", "Материал", "На изделие", "Всего", "В наличии", "Докупить", "Примечание"],
+              [[x["pos"], x["name"], x["spec"], x.get("material", ""), x["count"], x["total"],
+                *(("проверить", "проверить") if x["have"] is None else (x["have"], x["total"] - x["have"])), x.get("note", "")] for x in buy])
+    make = [x for x in d["items"] if x["kind"] == "make"]
+    if make:
+        sheet(wb, "На изготовление", ["Поз.", "Наименование", "Материал", "Обработка", "На изделие", "Всего", "Общие допуски",
+                                      "Шероховатость", "Покрытие, кромки", "Сопряжение", "Задание"],
+              [[x["pos"], x["name"], x["material"], x["process"], x["count"], x["total"], x["general_tolerance"], x.get("roughness", ""),
+                x.get("finish", ""), x.get("fit", ""), f"make/{x['id']}/{x['id']}.pdf"] for x in make])
+
+
 def main(plan_path, project, out, bought=None):
     plan = json.loads(Path(plan_path).read_text(encoding="utf-8"))
     lay = json.loads(Path(project).with_suffix(".layout.json").read_text(encoding="utf-8"))
@@ -56,6 +80,9 @@ def main(plan_path, project, out, bought=None):
           "Объём указан для сплошного тела. Расход пластика и время покажет Bambu Studio после нарезки.")
     if bought:
         b = json.loads(Path(bought).read_text(encoding="utf-8"))
+    if bought and isinstance(b, dict):
+        contents(wb, bought, {k: r[3] for r in rows for k in (r[1], Path(r[9].split(", ")[0]).stem)})
+    elif bought:
         sheet(wb, "Покупные", ["№", "Наименование", "Кол-во", "Примечание"],
               [[i, x["name"], x["count"], x.get("note", "")] for i, x in enumerate(b, 1)])
     prow = []

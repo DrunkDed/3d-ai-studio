@@ -6,7 +6,7 @@
 Writes <part>.pdf and <part>.png. Dimensions are measured on the model, never typed in.
 See SKILL.md for the spec format.
 """
-import json, math, sys
+import json, math, sys, textwrap
 from collections import defaultdict
 from pathlib import Path
 
@@ -74,6 +74,38 @@ def dim(ax, a, b, side, gap, label, s):
             bbox=dict(fc="white", ec="none", pad=.8))
 
 
+def cut_body(shape, a, at, c, r):
+    """Half of the body behind the plane axis a = at, and its faces on that plane."""
+    big = Box(4 * r, 4 * r, 4 * r)
+    shift = np.array(c, float)
+    shift[a] = at + (-2 * r if a != 1 else 2 * r)      # the eye looks from +X, -Y, +Z
+    body = shape & (Pos(*shift) * big)
+    if body is None:
+        return None, []
+    faces = [f for f in body.faces().filter_by(GeomType.PLANE)
+             if abs(abs(np.dot(tuple(f.normal_at()), np.eye(3)[a])) - 1) < 1e-6
+             and abs(tuple(f.center())[a] - at) < 1e-4]
+    return body, faces
+
+
+def hatch(ax, face, to2d, **kw):
+    verts, codes = [], []
+    for wire in [face.outer_wire(), *face.inner_wires()]:
+        p = np.array([to2d(tuple(wire.position_at(t))) for t in np.linspace(0, 1, 400)])
+        verts += [*p, p[0]]
+        codes += [MPath.MOVETO] + [MPath.LINETO] * (len(p) - 1) + [MPath.CLOSEPOLY]
+    ax.add_patch(PathPatch(MPath(verts, codes), **{"ec": "#6b7280", "lw": 0, **kw}))
+
+
+def dim_text(d, v):
+    """Label of a named dimension: the value is measured, tolerance and thread come from the spec."""
+    if d.get("thread"):
+        text = f"{d['thread']} (в модели Ø{num(v)})"
+    else:
+        text = ("Ø" if d.get("dia") else "") + num(v) + (f" {d['tol']}" if d.get("tol") else "")
+    return (d["label"] + " " if d.get("label") else "") + text
+
+
 def holes(shape, axis):
     """Full cylindrical holes along an axis: {diameter: [centres]}."""
     found = defaultdict(set)
@@ -96,7 +128,11 @@ def holes(shape, axis):
     return found
 
 
-def main(step, out, spec=None):
+def main(step, out, spec=None, task=None):
+    """task: {"head": ..., "rows": [(name, text)]} turns the review sheet into a manufacturing order.
+
+    Returns the dimensions put on the sheet: [{"label", "value", "dia", "tol"}].
+    """
     shape = import_step(step)
     spec = json.loads(Path(spec).read_text(encoding="utf-8")) if spec else {}
     bb = shape.bounding_box()
@@ -109,6 +145,14 @@ def main(step, out, spec=None):
     named = defaultdict(list)
     for d in spec.get("dims", []):
         named[d["view"]].append(d)
+
+    def side_of(d):
+        if d.get("side"):
+            return d["side"]
+        _, _, _, hax, vax = VIEWS[d["view"] if d["view"] != "section" else ("right", "front", "top")[AX.index(sec["axis"].lower())]]
+        p, q = np.array(d["from"], float), np.array(d["to"], float)
+        return "bottom" if abs(p - q)[hax[0]] >= abs(p - q)[vax[0]] else "right"
+
     for v in named:
         if v not in names and v != "section":
             names.append(v)
@@ -117,14 +161,21 @@ def main(step, out, spec=None):
     if sec:
         cells.append(("section", sec))
     cells.append(("iso", None))
-    cols = 2 if len(cells) <= 4 else 3
+    cols = 2 if len(cells) <= 4 and not (task and len(cells) == 3) else 3
     rows = math.ceil(len(cells) / cols)
     fig = plt.figure(figsize=(11.69, 8.27))
-    top, bottom, left_m = .90, .09, .03
+    notes = []
+    for name, text in (task or {}).get("rows", []):
+        notes += [(name if not i else "", t) for i, t in enumerate(textwrap.wrap(str(text), 125))]
+    row_h = .024
+    top, bottom, left_m = .90, .09 + row_h * len(notes) + (.015 if notes else 0), .03
     w, h = (1 - 2 * left_m) / cols, (top - bottom) / rows
     # one scale for every orthographic view
     s = r / 60
-    mm = min(w * 297 / (max(size[0], size[1]) * 1.0 + 26 * s), h * 210 / (max(size[1], size[2]) + 30 * s))
+    # room for the dimension lines: the fullest view decides, each line takes 4.2 s
+    count = lambda sides: max([sum(side_of(d) in sides for d in v) for v in named.values()] or [0])
+    mm = min(w * 297 / (max(size[0], size[1]) * 1.0 + max(26, 14 + 4.2 * count(("left", "right"))) * s),
+             h * 210 / (max(size[1], size[2]) + max(30, 18 + 4.2 * count(("top", "bottom"))) * s))
     report = []
 
     for i, (kind, what) in enumerate(cells):
@@ -145,13 +196,7 @@ def main(step, out, spec=None):
             vname = {0: "right", 1: "front", 2: "top"}[a]
             head, eye, up, hax, vax = VIEWS[vname]
             head = f"Разрез, {AX[a].upper()} = {num(at)}"
-            keep_low = a != 1                      # the eye looks from +X, -Y, +Z
-            big = Box(4 * r, 4 * r, 4 * r)
-            shift = np.array(c); shift[a] = at + (-2 * r if keep_low else 2 * r)
-            body = shape & (Pos(*shift) * big)
-            cut = [f for f in body.faces().filter_by(GeomType.PLANE)
-                   if abs(abs(np.dot(tuple(f.normal_at()), np.eye(3)[a])) - 1) < 1e-6
-                   and abs(tuple(f.center())[a] - at) < 1e-4]
+            body, cut = cut_body(shape, a, at, c, r)
             if not cut:
                 sys.exit(f"ОШИБКА: разрез {AX[a].upper()} = {num(at)} не проходит через тело детали")
             key = "section"
@@ -162,29 +207,26 @@ def main(step, out, spec=None):
         cc = to2d(c)
         vis, hid = project(body, eye, up, c, r)
         for f in cut:
-            verts, codes = [], []
-            for wire in [f.outer_wire(), *f.inner_wires()]:
-                p = np.array([to2d(tuple(wire.position_at(t))) for t in np.linspace(0, 1, 400)])
-                verts += [*p, p[0]]
-                codes += [MPath.MOVETO] + [MPath.LINETO] * (len(p) - 1) + [MPath.CLOSEPOLY]
-            ax.add_patch(PathPatch(MPath(verts, codes), fc="#e5e7eb", ec="#6b7280", hatch="////", lw=0))
+            hatch(ax, f, to2d, fc="#e5e7eb", hatch="////")
         if spec.get("hidden", False) and kind == "view":
             lines(ax, hid, off=cc, color=HID, lw=.5, ls=(0, (4, 3)))
         lines(ax, vis, off=cc, color=INK, lw=1.0)
         a2, b2 = np.minimum(to2d(lo), to2d(hi)), np.maximum(to2d(lo), to2d(hi))
         level = {"bottom": a2[1], "top": b2[1], "left": a2[0], "right": b2[0]}
         step_ = 4.2 * s
-        def put(p, q, side, label=None):
+        def put(p, q, side, text=num):
             level[side] += step_ if side in ("top", "right") else -step_
             v = abs(q[0] - p[0]) if side in ("top", "bottom") else abs(q[1] - p[1])
-            dim(ax, p, q, side, level[side], (label + " " if label else "") + num(v), s)
+            dim(ax, p, q, side, level[side], text(v), s)
             return v
         for d in named.get(key, []):
             p, q = to2d(d["from"]), to2d(d["to"])
-            side = d.get("side", "bottom" if abs(p[0] - q[0]) >= abs(p[1] - q[1]) else "right")
-            report.append((title, d.get("label", "размер"), put(p, q, side, d.get("label"))))
-        put((a2[0], a2[1]), (b2[0], a2[1]), "bottom")
-        put((b2[0], a2[1]), (b2[0], b2[1]), "right")
+            v = put(p, q, side_of(d), lambda v: dim_text(d, v))
+            report.append({"label": d.get("label", "размер"), "value": v, "dia": bool(d.get("dia") or d.get("thread")),
+                           "tol": d.get("tol") or d.get("thread")})
+        if spec.get("overall", True):
+            put((a2[0], a2[1]), (b2[0], a2[1]), "bottom")
+            put((b2[0], a2[1]), (b2[0], b2[1]), "right")
         if kind == "view" and spec.get("holes", True):
             ha = 3 - hax[0] - vax[0]
             axes2 = [j for j in range(3) if j != ha]
@@ -194,6 +236,7 @@ def main(step, out, spec=None):
                     p3 = np.array(c, float); p3[axes2] = q
                     full.append(to2d(p3))
                 full = np.array(full)
+                report.append({"label": "отверстие", "value": dia, "dia": True, "tol": None})
                 for p in full:
                     t = dia / 2 + s
                     ax.plot([p[0] - t, p[0] + t], [p[1]] * 2, color=DIM, lw=.4, ls="-.")
@@ -213,7 +256,11 @@ def main(step, out, spec=None):
         ax.text(.5, .96, head, transform=ax.transAxes, ha="center", va="top", fontsize=9, weight="bold")
 
     fig.text(.03, .955, title, fontsize=15, weight="bold", va="center")
-    fig.text(.97, .955, f"Для согласования, версия {spec.get('version', '1')}", fontsize=10, color="#b91c1c", ha="right", va="center")
+    fig.text(.97, .955, f"{task['head'] if task else 'Для согласования'}, версия {spec.get('version', '1')}", fontsize=10, color="#b91c1c", ha="right", va="center")
+    for i, (name, text) in enumerate(notes):
+        y = bottom - .02 - row_h * i
+        fig.text(.03, y, name, fontsize=9, weight="bold", va="center")
+        fig.text(.19, y, text, fontsize=9, va="center")
     fig.text(.03, .04, f"Размеры в мм, измерены по модели.  Габарит {' × '.join(num(x) for x in size)}.  "
                        f"Объём {num(shape.volume / 1000)} см³.  Масштаб произвольный.", fontsize=8.5, va="center")
     if spec.get("note"):
@@ -223,8 +270,10 @@ def main(step, out, spec=None):
     for ext in ("pdf", "png"):
         fig.savefig(out / f"{Path(step).stem}.{ext}", dpi=170)
     print(f"Готово: {out / Path(step).stem}.pdf, .png\nГабарит: {' × '.join(num(x) for x in size)} мм")
-    for _, l, v in report:
-        print(f"  {l}: {num(v)}")
+    for d in report:
+        if d["label"] != "отверстие":
+            print(f"  {d['label']}: {num(d['value'])}" + (f" {d['tol']}" if d["tol"] else ""))
+    return report
 
 
 if __name__ == "__main__":

@@ -36,6 +36,7 @@ def product(tmp_path):
                                ("mating", "труба 25 мм"), ("loads", "50 Н вниз")):
                 self("set", id_, value)
             self("set", "model", "корпус", "--files", self.file("models/model.py"))
+            self("skip", "hardware", "--reason", "всё печатается")
             self("set", "strength", "запас 3")
             self("approve", "drawing", "--quote", "да, верно", "--files", self.file("drawings/a.pdf"))
     return Product()
@@ -74,7 +75,7 @@ def test_change_marks_dependents_stale(product):
     assert product.state("print") == "open"
     out = product("set", "size", "90 × 70")
     assert "Устарело" in out
-    assert [product.state(i) for i in ("model", "strength", "drawing", "print")] == ["stale", "stale", "stale", "blocked"]
+    assert [product.state(i) for i in ("model", "hardware", "strength", "drawing", "print")] == ["stale"] * 4 + ["blocked"]
     assert product.state("material") == "done"
     # Модель пересмотрена, но не изменилась: остальное снова действительно.
     product("set", "model", "корпус", "--files", "models/model.py")
@@ -85,6 +86,19 @@ def test_change_marks_dependents_stale(product):
     product("set", "model", "корпус", "--files", "models/model.py")
     assert product.state("drawing") == "stale"
     assert "устарело" in product("set", "print", "готов", ok=False)
+
+
+def test_project_from_before_hardware_stays_approved(product):
+    product.to_drawing()
+    path = product.root / "project.json"
+    data = json.loads(path.read_text(encoding="utf-8"))
+    del data["items"]["hardware"], data["items"]["drawing"]["basis"]["hardware"]
+    path.write_text(json.dumps(data), encoding="utf-8")
+    assert product.state("drawing") == "done" and product.state("hardware") == "skipped"
+    product("set", "print", "готов")
+    product("reopen", "hardware", "--note", "нужна втулка")
+    product("set", "hardware", "втулка, штифт")
+    assert product.state("drawing") == "stale"
 
 
 def test_missing_file_is_stale(product):

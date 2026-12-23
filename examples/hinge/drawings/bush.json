@@ -1,0 +1,8 @@
+{"title": "Втулка с фланцем", "version": "1", "views": ["left"], "section": {"axis": "y", "at": 0},
+ "overall": false, "holes": false,
+ "dims": [
+  {"view": "section", "from": [19.4, 0, -7], "to": [19.4, 0, 7], "dia": true, "tol": "±0,05", "side": "right"},
+  {"view": "section", "from": [0, 0, -9], "to": [0, 0, 9], "dia": true, "side": "left"},
+  {"view": "section", "from": [0, 0, -4], "to": [0, 0, 4], "dia": true, "tol": "+0,06/+0,03", "side": "left"},
+  {"view": "section", "from": [0, 0, -9], "to": [2, 0, -9], "side": "bottom"},
+  {"view": "section", "from": [0, 0, -9], "to": [19.4, 0, -7], "tol": "0/−0,1", "side": "bottom"}]}
