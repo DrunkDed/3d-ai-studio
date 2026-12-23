@@ -7,7 +7,7 @@ import json, re, subprocess, sys, tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-SKILL = ROOT / "plugins/product-workflow/skills/print-project"
+SKILL = ROOT / "plugins/3d-designer/skills/print-project"
 sys.path.insert(0, str(SKILL / "scripts"))
 from profiles import REPO, update
 

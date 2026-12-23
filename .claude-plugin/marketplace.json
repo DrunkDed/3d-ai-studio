@@ -1,8 +1,8 @@
 {
-  "name": "product-workflow-marketplace",
+  "name": "3d-designer-marketplace",
   "description": "Плагин для разработки изделий под 3D-печать",
   "owner": { "name": "Product Workflow" },
   "plugins": [
-    { "name": "product-workflow", "source": "./plugins/product-workflow", "description": "От описания, фото и эскизов до STL и проекта Bambu Studio" }
+    { "name": "3d-designer", "source": "./plugins/3d-designer", "description": "От описания, фото и эскизов до STL и проекта Bambu Studio" }
   ]
 }

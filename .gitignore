@@ -1,6 +1,7 @@
 __pycache__/
 .pytest_cache/
 dist/
+.DS_Store
 .claude/settings.local.json
 examples/**/*.stl
 examples/**/*.step

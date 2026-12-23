@@ -383,7 +383,7 @@ def build(plan_path, out_path):
             f' <metadata name="Application">BambuStudio-{APP_VERSION}</metadata>\n'
             ' <metadata name="BambuStudio:3mfVersion">1</metadata>\n'
             f' <metadata name="Title">{escape(title)}</metadata>\n'
-            f' <metadata name="Description">{escape("Подготовлено плагином product-workflow")}</metadata>\n'
+            f' <metadata name="Description">{escape("Подготовлено плагином 3d-designer")}</metadata>\n'
             f' <metadata name="CreationDate">{today}</metadata>\n'
             f' <metadata name="ModificationDate">{today}</metadata>\n'
             ' <resources>\n' + "\n".join(res) + "\n </resources>\n <build>\n" + "\n".join(build_items) + "\n </build>\n</model>\n",
