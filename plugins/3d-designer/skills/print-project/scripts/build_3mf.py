@@ -198,6 +198,11 @@ def build(plan_path, out_path):
     for k in ("printer", "filaments", "parts"):
         if not plan.get(k):
             raise PlanError(f"В плане нет поля {k}")
+    ams = plan.get("ams")
+    if ams is None:
+        notes.append("в плане не указано, стоит ли на принтере AMS (поле ams). Спросите пользователя")
+    elif not isinstance(ams, bool):
+        raise PlanError("ams: укажите true или false")
 
     # ---- presets -------------------------------------------------------------------------
     mname = P.machine_name(plan["printer"], plan.get("nozzle", 0.4))
@@ -214,6 +219,12 @@ def build(plan_path, out_path):
     fils, diff_fil = [], []
     for f in plan["filaments"]:
         n = f["preset"]
+        # syncing with the AMS replaces every filament by the stock preset and colour of its spool
+        if ams and f.get("settings"):
+            raise PlanError(f"{n}: с AMS настройки материала берутся из катушки, и правки пропадут при синхронизации: "
+                            f"{', '.join(f['settings'])}. Уберите settings у материала")
+        if ams and not f.get("color"):
+            raise PlanError(f"{n}: с AMS нужен цвет катушки (color), по нему студия находит слот")
         if n not in ok_fil:
             stem = n.split(" @")[0]
             hits = [x for x in ok_fil if x.split(" @")[0].lower() == stem.lower()]
@@ -302,6 +313,10 @@ def build(plan_path, out_path):
             plates.append(dict(name=title, bed=bed, seq=cfg.get("print_sequence"), pos=pos,
                                fils=sorted(set().union(*(objects[i]["filaments"] for i, _ in pos)))))
             rest = left
+    if ams is False:
+        for i, pl in enumerate(plates, 1):
+            if len(pl["fils"]) > len(machine["nozzle_diameter"]):
+                notes.append(f"Стол {i} «{pl['name']}»: материалов {len(pl['fils'])}, а AMS нет, катушки придётся менять вручную")
     if len(plates) > 36:
         raise PlanError(f"Нужно {len(plates)} столов, а в проекте может быть не больше 36")
 
@@ -429,7 +444,7 @@ def build(plan_path, out_path):
     with zipfile.ZipFile(out_path, "w", zipfile.ZIP_DEFLATED) as z:
         for n, d in files.items():
             z.writestr(n, d)
-    report = dict(printer=mname, process=pname, process_changes={k: process[k] for k in diff_proc},
+    report = dict(printer=mname, ams=ams, process=pname, process_changes={k: process[k] for k in diff_proc},
                   filaments=[dict(preset=f["_name"], color=f["_colour"], changes={k: f[k] for k in d})
                              for f, d in zip(fils, diff_fil)],
                   bed=[ax0, ay0, ax1, ay1], excluded=excl, plates=summary, notes=notes, profiles=P.tag)

@@ -67,7 +67,9 @@ def main(plan_path, project, out, bought=None):
                      ", ".join(f"{k} × {v}" for k, v in cnt.items())])
     sheet(wb, "Столы", ["Стол", "Название", "Покрытие", "Материал", "Детали"], prow)
     flat = lambda v: ", ".join(dict.fromkeys(v)) if isinstance(v, list) else v
-    conf = [["Принтер", lay["printer"], ""], ["Профиль печати", lay["process"], ""]]
+    ams = {True: "есть", False: "нет"}.get(lay.get("ams"), "не указано")
+    conf = [["Принтер", lay["printer"], ""], ["AMS", ams, "настройки материалов берутся из катушек" if lay.get("ams") else ""],
+            ["Профиль печати", lay["process"], ""]]
     conf += [[k, flat(v), "изменено относительно профиля"] for k, v in lay["process_changes"].items()]
     for i, f in enumerate(lay["filaments"], 1):
         conf.append([f"Материал {i}", f["preset"], f["color"]])
