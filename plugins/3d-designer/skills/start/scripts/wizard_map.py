@@ -33,7 +33,7 @@ ITEMS = [
          kind="work", how="Навык model: model.py, STEP, STL"),
     dict(id="strength", section="engineering", title="Расчёт прочности", modes=ENG,
          needs=["model", "loads", "material"], kind="work", skip=True,
-         how="Оценка с допущениями и запасом; без нагрузок пропустить с причиной"),
+         how="Навык strength: расчёт с допущениями и запасом; без нагрузок пропустить с причиной"),
     dict(id="drawing", section="engineering", title="Согласование чертежа", modes=ENG, needs=["model", "strength"],
          kind="gate", how="Навык drawings и модель в 3D Builds"),
 
