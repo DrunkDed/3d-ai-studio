@@ -4,6 +4,7 @@
 
 - `plugins/3d-designer/` плагин; `skills/start/SKILL.md` описывает весь процесс
 - `environment/` настройки облачной среды
+- `README.md` для пользователей плагина, `docs/development.md` для разработчиков
 - `docs/decisions.md` решения и причины; `docs/bambu-3mf.md` формат проекта; `docs/roadmap.md` что дальше
 - `examples/sensor-box/` и `examples/hinge/` (с непечатными деталями) пробные изделия, на них держатся тесты
 
